@@ -1,0 +1,177 @@
+name: Build homelab release
+
+on:
+  push:
+    tags:
+      - "homelab-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homelab-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test and build customized wheel
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-tags: true
+
+      - name: Validate custom release tag and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "${GITHUB_REF_NAME}" <<'PY'
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          tag = sys.argv[1]
+          if not re.fullmatch(rf"homelab-v{re.escape(version)}\.[1-9][0-9]*", tag):
+              raise SystemExit(
+                  f"Tag {tag} must match homelab-v{version}.<positive numeric revision>"
+              )
+          PY
+          tag_commit="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          test "${tag_commit}" = "${GITHUB_SHA}"
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install locked development environment
+        run: uv sync --locked --extra dev
+
+      - name: Run secret-source regression tests
+        run: scripts/run_tests.sh tests/test_env_loader_secret_sources.py -q
+
+      - name: Build web dashboard
+        run: cd web && npm ci && npm run build
+
+      - name: Build TUI bundle
+        run: cd ui-tui && npm ci && npm run build
+
+      - name: Bundle release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p hermes_cli/tui_dist hermes_cli/scripts
+          cp ui-tui/dist/entry.js hermes_cli/tui_dist/entry.js
+          cp scripts/install.sh hermes_cli/scripts/install.sh
+          cp scripts/install.ps1 hermes_cli/scripts/install.ps1
+          test -f hermes_cli/web_dist/index.html
+          test -f hermes_cli/tui_dist/entry.js
+
+      - name: Build wheel with locked backend
+        run: uv build --wheel --no-build-isolation
+
+      - name: Record wheel checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          wheel="$(find . -maxdepth 1 -type f -name 'hermes_agent-*.whl' -printf '%f\n')"
+          test -n "${wheel}"
+          test "$(printf '%s\n' "${wheel}" | wc -l)" -eq 1
+          sha256sum "${wheel}" > "${wheel}.sha256"
+
+      - name: Validate built wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheel="$(find dist -maxdepth 1 -type f -name 'hermes_agent-*.whl' -printf '%f\n')"
+          test -n "${wheel}"
+          test "$(printf '%s\n' "${wheel}" | wc -l)" -eq 1
+          venv_dir="${RUNNER_TEMP}/homelab-wheel-venv"
+          python3.13 -m venv "${venv_dir}"
+          python="${venv_dir}/bin/python"
+          "${python}" -m pip install --no-cache-dir "./dist/${wheel}[messaging]"
+          "${python}" -m pip check
+          expected_version="$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          print(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
+          PY
+          )"
+          installed_version="$("${python}" -c 'from importlib.metadata import version; print(version("hermes-agent"))')"
+          test "${installed_version}" = "${expected_version}"
+          "${python}" -c 'import discord, slack_bolt, telegram'
+          package_dir="$("${python}" -c 'from pathlib import Path; import hermes_cli; print(Path(hermes_cli.__file__).parent)')"
+          test -f "${package_dir}/web_dist/index.html"
+          test -f "${package_dir}/tui_dist/entry.js"
+          test -f "${package_dir}/scripts/install.sh"
+          test -f "${package_dir}/scripts/install.ps1"
+          "${venv_dir}/bin/hermes" --help
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: homelab-wheel
+          path: |
+            dist/*.whl
+            dist/*.whl.sha256
+
+  publish:
+    name: Publish homelab release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out tagged source for publication verification
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-tags: true
+
+      - name: Verify tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_commit="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          test "${tag_commit}" = "${GITHUB_SHA}"
+
+      - name: Download wheel artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: homelab-wheel
+          path: dist
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}")"
+          object_type="$(jq -r '.object.type' <<<"${ref_json}")"
+          object_sha="$(jq -r '.object.sha' <<<"${ref_json}")"
+          test "${object_type}" = commit
+          test "${object_sha}" = "${GITHUB_SHA}"
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/*.whl \
+            dist/*.whl.sha256 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "Hermes homelab ${GITHUB_REF_NAME}" \
+            --notes "Customized Hermes build from commit ${GITHUB_SHA}."
