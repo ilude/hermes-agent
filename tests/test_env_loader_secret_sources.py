@@ -63,9 +63,8 @@ def test_format_secret_source_suffix_generic_label_for_future_sources():
     )
 
 
-def test_apply_external_secret_sources_records_bitwarden_origin(tmp_path, monkeypatch):
-    """End-to-end: when ``apply_bitwarden_secrets`` returns applied keys,
-    they end up in ``_SECRET_SOURCES`` so the UI can label them."""
+def test_load_hermes_dotenv_suppresses_applied_status_by_default(tmp_path, monkeypatch, capsys):
+    """Public loader records applied keys so the UI can label their source."""
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     config_path = tmp_path / "config.yaml"
@@ -82,7 +81,7 @@ def test_apply_external_secret_sources_records_bitwarden_origin(tmp_path, monkey
     from agent.secret_sources.bitwarden import FetchResult
 
     fake_result = FetchResult(
-        secrets={"ANTHROPIC_API_KEY": "sk-ant-test"},
+        secrets={"ANTHROPIC_API_KEY": "test-value"},
         applied=["ANTHROPIC_API_KEY"],
     )
 
@@ -95,13 +94,70 @@ def test_apply_external_secret_sources_records_bitwarden_origin(tmp_path, monkey
 
     monkeypatch.setattr(bw_module, "apply_bitwarden_secrets", _fake_apply)
 
-    env_loader._apply_external_secret_sources(tmp_path)
+    env_loader.load_hermes_dotenv(hermes_home=tmp_path)
 
+    assert "Bitwarden Secrets Manager: applied" not in capsys.readouterr().err
     assert env_loader.get_secret_source("ANTHROPIC_API_KEY") == "bitwarden"
     assert (
         env_loader.format_secret_source_suffix("ANTHROPIC_API_KEY")
         == " (from Bitwarden)"
     )
+
+
+def test_load_hermes_dotenv_can_show_applied_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        "secrets:\n"
+        "  bitwarden:\n"
+        "    enabled: true\n"
+        "    show_applied_status: true\n"
+        "    project_id: test-project\n",
+        encoding="utf-8",
+    )
+
+    from agent.secret_sources.bitwarden import FetchResult
+    import agent.secret_sources.bitwarden as bw_module
+
+    monkeypatch.setattr(
+        bw_module,
+        "apply_bitwarden_secrets",
+        lambda **_kwargs: FetchResult(
+            secrets={"ANTHROPIC_API_KEY": "test-value"},
+            applied=["ANTHROPIC_API_KEY"],
+        ),
+    )
+
+    env_loader.load_hermes_dotenv(hermes_home=tmp_path)
+
+    assert "Bitwarden Secrets Manager: applied 1 secret" in capsys.readouterr().err
+
+
+def test_load_hermes_dotenv_reports_bitwarden_errors_and_warnings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        "secrets:\n"
+        "  bitwarden:\n"
+        "    enabled: true\n"
+        "    project_id: test-project\n",
+        encoding="utf-8",
+    )
+
+    from agent.secret_sources.bitwarden import FetchResult
+    import agent.secret_sources.bitwarden as bw_module
+
+    monkeypatch.setattr(
+        bw_module,
+        "apply_bitwarden_secrets",
+        lambda **_kwargs: FetchResult(
+            error="test fetch error", warnings=["test fetch warning"]
+        ),
+    )
+
+    env_loader.load_hermes_dotenv(hermes_home=tmp_path)
+
+    output = capsys.readouterr().err
+    assert "Bitwarden Secrets Manager: test fetch error" in output
+    assert "Bitwarden Secrets Manager: test fetch warning" in output
 
 
 def test_apply_external_secret_sources_noop_when_disabled(tmp_path, monkeypatch):
@@ -148,7 +204,7 @@ def test_apply_external_secret_sources_dedupes_within_process(tmp_path, monkeypa
     def _fake_apply(**_kwargs):
         call_count["n"] += 1
         return FetchResult(
-            secrets={"ANTHROPIC_API_KEY": "sk-ant-test"},
+            secrets={"ANTHROPIC_API_KEY": "test-value"},
             applied=["ANTHROPIC_API_KEY"],
         )
 

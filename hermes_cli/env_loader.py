@@ -338,12 +338,13 @@ def _apply_external_secret_sources(home_path: Path) -> None:
         # came from BSM rather than .env.
         for name in result.applied:
             _SECRET_SOURCES[name] = "bitwarden"
-        print(
-            f"  Bitwarden Secrets Manager: applied {len(result.applied)} "
-            f"secret{'s' if len(result.applied) != 1 else ''} "
-            f"({', '.join(sorted(result.applied))})",
-            file=sys.stderr,
-        )
+        if bw_cfg.get("show_applied_status", False):
+            print(
+                f"  Bitwarden Secrets Manager: applied {len(result.applied)} "
+                f"secret{'s' if len(result.applied) != 1 else ''} "
+                f"({', '.join(sorted(result.applied))})",
+                file=sys.stderr,
+            )
     if result.error:
         print(
             f"  Bitwarden Secrets Manager: {result.error}",
