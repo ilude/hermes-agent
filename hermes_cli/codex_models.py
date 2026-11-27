@@ -85,7 +85,12 @@ def _fetch_models_from_api(access_token: str) -> List[str]:
         import httpx
         resp = httpx.get(
             "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0",
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                # httpx 0.28 can fail to stream-decode Brotli with the
+                # brotlicffi version used by Hermes's messaging dependencies.
+                "Accept-Encoding": "gzip, deflate",
+            },
             timeout=10,
         )
         if resp.status_code != 200:

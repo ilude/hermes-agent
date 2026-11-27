@@ -82,7 +82,8 @@ def test_fetch_from_api_keeps_supported_in_api_false_models(monkeypatch):
     with ``supported_in_api: false`` because it isn't in the public OpenAI
     API. The Codex CLI / OAuth route still serves it for ChatGPT Pro
     accounts, so we must not drop it on that flag. visibility=hidden is
-    the separate signal that *should* still filter entries out.
+    the separate signal that *should* still filter entries out. The live
+    catalog request must also avoid negotiating the broken Brotli decoder.
     """
     import sys
     from hermes_cli import codex_models
@@ -102,6 +103,7 @@ def test_fetch_from_api_keeps_supported_in_api_false_models(monkeypatch):
     class _FakeHttpx:
         @staticmethod
         def get(url, headers=None, timeout=None):
+            assert headers["Accept-Encoding"] == "gzip, deflate"
             return _FakeResp()
 
     monkeypatch.setitem(sys.modules, "httpx", _FakeHttpx)
