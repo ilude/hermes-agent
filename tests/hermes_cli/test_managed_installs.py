@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from hermes_cli.config import (
     format_managed_message,
     get_managed_system,
@@ -49,6 +51,39 @@ def test_cmd_update_blocks_managed_homebrew(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "managed by Homebrew" in captured.err
     assert "brew upgrade hermes-agent" in captured.err
+
+
+def test_homelab_update_uses_release_marker_without_locking_profile(monkeypatch, tmp_path, capsys):
+    from hermes_cli import config
+    from hermes_cli.banner import check_for_updates
+
+    releases = tmp_path / "releases"
+    venv = releases / "selected-build" / "venv"
+    venv.mkdir(parents=True)
+    monkeypatch.setattr(config, "_HOMELAB_RELEASES", releases)
+    monkeypatch.setattr(config.sys, "prefix", str(venv))
+    monkeypatch.setattr(config, "get_managed_system", lambda: None)
+    assert config.get_homelab_update_command() is None
+    (venv.parent / "release-marker").write_text("verified release\n", encoding="utf-8")
+    assert config.is_managed() is False
+    assert recommended_update_command() == "just update hermes"
+    with patch("hermes_cli.banner.check_via_pypi") as check_pypi:
+        assert check_for_updates() is None
+    check_pypi.assert_not_called()
+
+    for check in (False, True):
+        with patch("hermes_cli.main._cmd_update_impl") as update, pytest.raises(SystemExit) as exc:
+            cmd_update(SimpleNamespace(check=check))
+        assert exc.value.code == 1
+        update.assert_not_called()
+        assert "just update hermes" in capsys.readouterr().err
+
+    # A marker from another installation is not a profile-level toggle.
+    other = tmp_path / "other" / "venv"
+    other.mkdir(parents=True)
+    (other.parent / "release-marker").touch()
+    monkeypatch.setattr(config.sys, "prefix", str(other))
+    assert config.get_homelab_update_command() is None
 
 
 def test_optional_skill_source_honors_env_override(monkeypatch, tmp_path):

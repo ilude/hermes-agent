@@ -1219,6 +1219,30 @@ class TestWebServerEndpoints:
         assert status_data["pid"] is None
         assert any("managed outside this dashboard" in line for line in status_data["lines"])
 
+    def test_homelab_release_reports_update_guidance_without_spawning(self, monkeypatch, tmp_path):
+        from hermes_cli import config, web_server
+
+        releases = tmp_path / "releases"
+        venv = releases / "selected-build" / "venv"
+        venv.mkdir(parents=True)
+        (venv.parent / "release-marker").touch()
+        monkeypatch.setattr(config, "_HOMELAB_RELEASES", releases)
+        monkeypatch.setattr(config.sys, "prefix", str(venv))
+        monkeypatch.delitem(web_server._ACTION_PROCS, "hermes-update", raising=False)
+        monkeypatch.delitem(web_server._ACTION_RESULTS, "hermes-update", raising=False)
+        with patch.object(web_server, "_spawn_hermes_action") as spawn:
+            status = self.client.get("/api/status").json()
+            check = self.client.get("/api/hermes/update/check?force=true").json()
+            update = self.client.post("/api/hermes/update").json()
+        assert status["can_update_hermes"] is False
+        assert "just update hermes" in status["hermes_update_guidance"]
+        assert check["can_apply"] is False
+        assert update["ok"] is False
+        assert check["update_command"] == update["update_command"] == "just update hermes"
+        assert check["message"] == update["message"] == status["hermes_update_guidance"]
+        spawn.assert_not_called()
+        web_server._ACTION_RESULTS.pop("hermes-update", None)
+
     def test_update_hermes_spawns_on_non_docker_install(self, monkeypatch):
         import hermes_cli.web_server as web_server
 

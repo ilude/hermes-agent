@@ -883,6 +883,11 @@ export default function SystemPage() {
                 CPU / memory / disk metrics.
               </p>
             )}
+            {!canUpdateHermes && status?.hermes_update_guidance && (
+              <p className="mt-4 border-t border-border pt-4 text-xs text-muted-foreground">
+                {status.hermes_update_guidance}
+              </p>
+            )}
             {canUpdateHermes && (
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
                 <Button

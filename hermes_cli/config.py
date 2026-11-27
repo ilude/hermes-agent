@@ -521,9 +521,37 @@ def recommended_update_command_for_method(method: str) -> str:
     return "hermes update"
 
 
+_HOMELAB_RELEASES = Path("/usr/local/lib/hermes-agent/releases")
+_HOMELAB_UPDATE_COMMAND = "just update hermes"
+
+
+def get_homelab_update_command() -> Optional[str]:
+    """Recognize the running Ansible-staged venv without making profile data read-only."""
+    try:
+        venv = Path(sys.prefix).resolve()
+        release = venv.parent
+        if (
+            venv.name == "venv"
+            and release.parent == _HOMELAB_RELEASES.resolve()
+            and (release / "release-marker").is_file()
+        ):
+            return _HOMELAB_UPDATE_COMMAND
+    except (OSError, RuntimeError):
+        pass
+    return None
+
+
+def homelab_update_guidance() -> str:
+    return (
+        "This Hermes installation is updated from the homelab-infra checkout. "
+        f"Run `{_HOMELAB_UPDATE_COMMAND}` to select an eligible release. "
+        "Review the pins, then deploy through your infrastructure controller."
+    )
+
+
 def recommended_update_command() -> str:
     """Return the best update command for the current installation."""
-    managed_cmd = get_managed_update_command()
+    managed_cmd = get_homelab_update_command() or get_managed_update_command()
     if managed_cmd:
         return managed_cmd
     method = detect_install_method()

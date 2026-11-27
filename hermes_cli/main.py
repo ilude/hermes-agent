@@ -9071,9 +9071,15 @@ def cmd_update(args):
     from hermes_cli.config import (
         detect_install_method,
         format_docker_update_message,
+        get_homelab_update_command,
+        homelab_update_guidance,
         is_managed,
         managed_error,
     )
+
+    if get_homelab_update_command():
+        print(homelab_update_guidance(), file=sys.stderr)
+        sys.exit(1)
 
     if is_managed():
         managed_error("update Hermes Agent")

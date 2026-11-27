@@ -2630,8 +2630,14 @@ class CLICommandsMixin:
         prompt_toolkit cleans up terminal modes).  Returns ``False`` / falsy
         when cancelled.
         """
-        from hermes_cli.config import is_managed, format_managed_message
+        from hermes_cli.config import (
+            format_managed_message, get_homelab_update_command,
+            homelab_update_guidance, is_managed,
+        )
 
+        if get_homelab_update_command():
+            print(homelab_update_guidance())
+            return False
         if is_managed():
             print(f"  ✗ {format_managed_message('update Hermes Agent')}")
             return False

@@ -64,6 +64,8 @@ from hermes_cli.config import (
     check_config_version,
     detect_install_method,
     format_docker_update_message,
+    get_homelab_update_command,
+    homelab_update_guidance,
     recommended_update_command_for_method,
     redact_key,
     write_platform_config_field,
@@ -1474,7 +1476,7 @@ def _dashboard_local_update_managed_externally() -> bool:
     externally managed unless their apply path is proven safe inside the
     running container filesystem.
     """
-    if _default_hermes_root_is_opt_data():
+    if get_homelab_update_command() or _default_hermes_root_is_opt_data():
         return True
     try:
         from hermes_constants import is_container
@@ -2304,6 +2306,7 @@ async def get_status(profile: Optional[str] = None):
             "config_version": current_ver,
             "latest_config_version": latest_ver,
             "can_update_hermes": not _dashboard_local_update_managed_externally(),
+            "hermes_update_guidance": homelab_update_guidance() if get_homelab_update_command() else None,
             "gateway_running": gateway_running,
             "gateway_state": gateway_state,
             "gateway_platforms": gateway_platforms,
@@ -3023,7 +3026,8 @@ async def gateway_drain(request: Request):
 async def update_hermes():
     """Kick off ``hermes update`` in the background."""
     if _dashboard_local_update_managed_externally():
-        message = (
+        managed_command = get_homelab_update_command()
+        message = homelab_update_guidance() if managed_command else (
             "Hermes updates are managed outside this dashboard in "
             "containerized environments. The built-in local updater is "
             "disabled here."
@@ -3035,7 +3039,7 @@ async def update_hermes():
             "name": "hermes-update",
             "error": "dashboard_update_managed_externally",
             "message": message,
-            "update_command": "managed outside dashboard",
+            "update_command": managed_command or "managed outside dashboard",
         }
 
     install_method = detect_install_method(PROJECT_ROOT)
@@ -3138,14 +3142,15 @@ async def check_hermes_update(force: bool = False):
                  changed". Additive: existing consumers ignore it.
     """
     if _dashboard_local_update_managed_externally():
+        managed_command = get_homelab_update_command()
         return {
             "install_method": "managed-runtime",
             "current_version": __version__,
             "behind": None,
             "update_available": False,
             "can_apply": False,
-            "update_command": "managed outside dashboard",
-            "message": (
+            "update_command": managed_command or "managed outside dashboard",
+            "message": homelab_update_guidance() if managed_command else (
                 "Hermes updates are managed outside this dashboard in "
                 "containerized environments."
             ),

@@ -4339,7 +4339,10 @@ class GatewaySlashCommandsMixin:
         import shutil
         import subprocess
         from datetime import datetime
-        from hermes_cli.config import is_managed, format_managed_message
+        from hermes_cli.config import (
+            format_managed_message, get_homelab_update_command,
+            homelab_update_guidance, is_managed,
+        )
 
         # Block non-messaging platforms (API server, webhooks, ACP)
         platform = event.source.platform
@@ -4354,6 +4357,8 @@ class GatewaySlashCommandsMixin:
             except Exception:
                 return t("gateway.update.platform_not_messaging")
 
+        if get_homelab_update_command():
+            return homelab_update_guidance()
         if is_managed():
             return f"✗ {format_managed_message('update Hermes Agent')}"
 

@@ -322,8 +322,8 @@ def check_for_updates() -> Optional[int]:
     # both the Rich banner (build_welcome_banner) and the Ink badge
     # (branding.tsx, guarded on `typeof === 'number' && > 0`) show nothing.
     try:
-        from hermes_cli.config import detect_install_method
-        if detect_install_method() == "docker":
+        from hermes_cli.config import detect_install_method, get_homelab_update_command
+        if get_homelab_update_command() or detect_install_method() == "docker":
             return None
     except Exception:
         pass
@@ -878,8 +878,8 @@ def build_welcome_banner(console: "Console", model: str, cwd: str,
     # Such installs miss the git checkout + installer-managed deps, so updates,
     # self-update, and issue triage don't behave correctly. Warn, don't block.
     try:
-        from hermes_cli.config import detect_install_method
-        if detect_install_method() == "pip":
+        from hermes_cli.config import detect_install_method, get_homelab_update_command
+        if not get_homelab_update_command() and detect_install_method() == "pip":
             right_lines.append(
                 "[bold yellow]⚠ pip install not officially supported[/]"
                 "[dim yellow] — exists for reasons other than user install; "
